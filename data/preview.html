@@ -1,0 +1,238 @@
+<!doctype html>
+<!-- 防具データの確認用ページ。pnpm dev で起動し、/data/preview.html を開く（公開版には入らない） -->
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>防具データの確認</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --line: light-dark(#dfe4e9, #2f363e);
+        --head: light-dark(#e6ecf1, #28303a);
+        --bg: light-dark(#fff, #15191e);
+        --sub: light-dark(#5b6670, #9aa6b2);
+        --accent: light-dark(#0b63b0, #7cbcf5);
+        --warn: light-dark(#b3261e, #ff9a90);
+      }
+      body { margin: 0; background: var(--bg); font: 14px/1.5 system-ui, sans-serif; }
+      form { position: sticky; top: 0; z-index: 2; box-sizing: border-box; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--bg); border-bottom: 1px solid var(--line); white-space: nowrap; overflow-x: auto; }
+      select, input:not([type="checkbox"]), button { box-sizing: border-box; height: 30px; font: inherit; }
+      .page { display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+      nav { position: sticky; top: 56px; box-sizing: border-box; height: calc(100vh - 56px); overflow-y: auto; padding: 8px; border-right: 1px solid var(--line); }
+      nav button { display: flex; justify-content: space-between; width: 100%; padding: 0 8px; border: 0; border-radius: 4px; background: none; color: inherit; text-align: left; cursor: pointer; }
+      nav button:hover { background: var(--head); }
+      nav button[aria-expanded="true"] { background: var(--head); color: var(--accent); font-weight: bold; }
+      nav button:disabled { opacity: 0.4; cursor: default; }
+      nav small, h2 small, .series small { color: var(--sub); font-weight: normal; }
+      nav ul { margin: 2px 0 8px 14px; padding: 0 0 0 8px; border-left: 1px solid var(--line); list-style: none; }
+      nav a { display: block; overflow: hidden; color: inherit; font-size: 13px; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+      nav a:hover { color: var(--accent); }
+      main { padding: 8px 16px 40vh; overflow-x: clip; }
+      h2 { margin: 4px 0 8px; font-size: 18px; }
+      table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+      tbody { scroll-margin-top: 60px; }
+      th, td { padding: 3px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+      thead th { color: var(--sub); font-size: 12px; }
+      .series th { padding: 5px 8px; border-top: 14px solid var(--bg); background: var(--head); font-size: 15px; }
+      .set { border-right: 1px solid var(--line); vertical-align: top; }
+      .num { text-align: right; font-variant-numeric: tabular-nums; }
+      .skills { white-space: normal; min-width: 14em; }
+      .skills span { display: inline-block; margin-right: 10px; }
+      .minus, .issues, nav a.bad { color: var(--warn); }
+    </style>
+  </head>
+  <body>
+    <form id="filter">
+      <select name="type" aria-label="職"><option value="">剣士・ガンナー</option></select>
+      <select name="gender" aria-label="性別"><option value="">性別すべて</option></select>
+      <input name="name" type="search" placeholder="防具名・シリーズ名" aria-label="防具名・シリーズ名" />
+      <input name="skill" type="search" list="systems" placeholder="系統名・スキル名" aria-label="系統名・スキル名" />
+      <datalist id="systems"></datalist>
+      <label><input name="bad" type="checkbox" value="1" />要確認だけ</label>
+      <button type="reset">条件を消す</button>
+      <span id="count" role="status">読み込み中…</span>
+    </form>
+    <div class="page">
+      <nav id="tree" aria-label="レア度とシリーズ"></nav>
+      <main>
+        <h2 id="title"></h2>
+        <table id="table">
+          <thead>
+            <tr>
+              <th>職・性別</th><th>部位</th><th>名前</th><th class="num">防御力</th><th>スロット</th>
+              <th class="num">火</th><th class="num">水</th><th class="num">雷</th><th class="num">氷</th><th class="num">龍</th>
+              <th>スキル</th><th></th>
+            </tr>
+          </thead>
+        </table>
+      </main>
+    </div>
+
+    <script type="module">
+      import skillSystems from './skills.json'
+
+      const files = import.meta.glob('./armor/*.json', { eager: true, import: 'default' })
+
+      const PART = { head: '頭', body: '胴', arm: '腕', waist: '腰', leg: '脚' }
+      const TYPE = { blade: '剣士', gun: 'ガンナー' }
+      const GENDER = { both: '共通', male: '男', female: '女' }
+      const ELEMENTS = ['fire', 'water', 'thunder', 'ice', 'dragon']
+      const COLUMNS = 12
+
+      const $ = (id) => document.getElementById(id)
+      const form = $('filter')
+      /** レア度 0 は未入力を表す */
+      const rareLabel = (rare) => (rare ? `レア${rare}` : 'レア度 未入力')
+
+      function el(tag, props = {}, ...children) {
+        const e = Object.assign(document.createElement(tag), props)
+        e.append(...children)
+        return e
+      }
+
+      /** 検索で、全角と半角、ひらがなとカタカナを区別しないようにそろえる */
+      const normalize = (s) =>
+        s.normalize('NFKC').trim().toLowerCase().replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
+
+      /** 系統名 → 検索対象の文字列。スキル名でも系統を探せるように、両方を入れる */
+      const systemText = new Map(skillSystems.map((s) => [s.system, normalize([s.system, ...s.skills.map((x) => x.name)].join('\n'))]))
+
+      const armors = Object.entries(files).flatMap(([path, list]) => {
+        // ファイル名が示すレア度。unknown.json は 0
+        const fileRare = Number(path.match(/rare(\d+)\.json$/)?.[1] ?? 0)
+        return list.map((a) => ({ ...a, fileRare }))
+      })
+      const keyOf = (a) => [a.name, a.part, a.type, a.gender].join('|')
+      const sameKey = Map.groupBy(armors, keyOf)
+
+      function issuesOf(a) {
+        const out = []
+        if (!a.rare) out.push('レア度が未入力')
+        if (a.rare !== a.fileRare) out.push(a.fileRare ? 'ファイルとレア度が違う' : 'レア度のファイルへ未移動')
+        if (sameKey.get(keyOf(a)).length > 1) out.push('重複')
+        if (!(a.part in PART && a.type in TYPE && a.gender in GENDER)) out.push('部位・職・性別が不正')
+        if (!(a.slots >= 0 && a.slots <= 3)) out.push('スロットが範囲外')
+        if (!(a.defense.min <= a.defense.max)) out.push('防御力の最小が最大より大きい')
+        const unknown = Object.keys(a.skills).filter((s) => !systemText.has(s))
+        if (unknown.length) out.push(`skills.json にない系統: ${unknown.join('、')}`)
+        return out
+      }
+
+      /**
+       * データにシリーズ名がないので、防具名の共通部分で代用する（忍の面・極天、忍の帯・極天 → 忍の・極天）。
+       * 先頭の共通部分が1文字以下なら、最初の防具名に「ほか」を付ける
+       */
+      function seriesName(names) {
+        const [first, ...rest] = [...new Set(names)]
+        if (!rest.length) return first
+        let n = 0
+        while (n < first.length && rest.every((x) => x[n] === first[n])) n++
+        if (n < 2) return `${first} ほか`
+        const suffix = first.match(/(・[^・]+|[Ａ-Ｚ])$/)?.[0] ?? ''
+        const tail = suffix && first.length >= n + suffix.length && rest.every((x) => x.endsWith(suffix)) ? suffix : ''
+        return first.slice(0, n).replace(/【$/, '') + tail
+      }
+      for (const list of Map.groupBy(armors, (a) => a.series_id).values()) {
+        const name = seriesName(list.map((a) => a.name))
+        for (const a of list) a.series = name
+      }
+      for (const a of armors) {
+        a.issues = issuesOf(a)
+        a.text = normalize(`${a.name}\n${a.series}`)
+      }
+      const rares = [...new Set(armors.map((a) => a.rare))].sort((x, y) => (x || Infinity) - (y || Infinity))
+
+      for (const [value, label] of Object.entries(TYPE)) form.elements.type.add(new Option(label, value))
+      for (const [value, label] of Object.entries(GENDER)) form.elements.gender.add(new Option(label, value))
+      $('systems').append(...skillSystems.map((s) => new Option(s.system, s.system)))
+
+      const num = (x) => el('td', { className: x < 0 ? 'num minus' : 'num' }, x)
+
+      function seriesBlock(name, list, id) {
+        const ids = [...new Set(list.map((a) => a.series_id))]
+        const head = el('th', { colSpan: COLUMNS }, name, ' ', el('small', {}, `${list.length}件　${ids.join(' ')}`))
+        const body = el('tbody', { id }, el('tr', { className: 'series' }, head))
+        for (const set of Map.groupBy(list, (a) => `${a.type}|${a.gender}|${a.series_id}`).values()) {
+          set.forEach((a, i) => {
+            const skills = Object.entries(a.skills).map(([s, p]) => el('span', { className: p < 0 ? 'minus' : '' }, `${s}${p > 0 ? '+' : ''}${p}`))
+            if (a.torso_up) skills.unshift(el('span', {}, '胴系統倍加'))
+            const tr = el('tr')
+            if (i === 0) tr.append(el('td', { className: 'set', rowSpan: set.length }, `${TYPE[a.type] ?? a.type}・${GENDER[a.gender] ?? a.gender}`))
+            tr.append(
+              el('td', {}, PART[a.part] ?? a.part),
+              el('td', {}, a.name),
+              el('td', { className: 'num' }, `${a.defense.min}〜${a.defense.max}`),
+              el('td', {}, '◯'.repeat(a.slots) || '-'),
+              ...ELEMENTS.map((e) => num(a.resist[e])),
+              el('td', { className: 'skills' }, ...skills),
+              el('td', { className: 'issues' }, a.issues.join('、')),
+            )
+            body.append(tr)
+          })
+        }
+        return body
+      }
+
+      const params = new URLSearchParams(location.search)
+      let rare = Number(params.get('rare') ?? rares[0])
+
+      function update() {
+        const q = Object.fromEntries(new FormData(form))
+        const name = normalize(q.name)
+        const skill = normalize(q.skill)
+        // 系統名とぴったり同じなら、その系統だけにする（「毒」で「毒瓶追加」などを混ぜない）
+        const exact = skillSystems.filter((s) => normalize(s.system) === skill)
+        const systems = new Set((exact.length ? exact : skillSystems.filter((s) => systemText.get(s.system).includes(skill))).map((s) => s.system))
+        const found = armors.filter(
+          (a) =>
+            (!q.type || a.type === q.type) &&
+            (!q.gender || a.gender === q.gender) &&
+            a.text.includes(name) &&
+            (!skill || Object.keys(a.skills).some((s) => systems.has(s))) &&
+            (!q.bad || a.issues.length > 0),
+        )
+        const byRare = Map.groupBy(found, (a) => a.rare)
+        if (!byRare.has(rare)) rare = rares.find((r) => byRare.has(r)) ?? rare
+        const list = byRare.get(rare) ?? []
+        // series_id は剣士用とガンナー用で違うので、名前でまとめる
+        const series = [...Map.groupBy(list, (a) => a.series)]
+
+        $('count').textContent = `${found.length}件／要確認 ${found.filter((a) => a.issues.length).length}件`
+        $('title').replaceChildren(rareLabel(rare), ' ', el('small', {}, `${series.length}シリーズ・${list.length}件`))
+        for (const old of $('table').querySelectorAll('tbody')) old.remove()
+        $('table').append(...series.map(([s, xs], i) => seriesBlock(s, xs, `s${i}`)))
+        $('tree').replaceChildren(
+          ...rares.flatMap((r) => {
+            const n = byRare.get(r)?.length ?? 0
+            const button = el('button', { type: 'button', disabled: !n, onclick: () => open(r) }, rareLabel(r), el('small', {}, n))
+            button.setAttribute('aria-expanded', r === rare)
+            if (r !== rare) return [button]
+            const links = series.map(([s, xs], i) =>
+              el('li', {}, el('a', { href: `#s${i}`, title: s, className: xs.some((a) => a.issues.length) ? 'bad' : '' }, s)),
+            )
+            return [button, el('ul', {}, ...links)]
+          }),
+        )
+        // JSON を直すとページが読み込み直されるので、見ている場所を URL に残す
+        history.replaceState(null, '', `?${new URLSearchParams([['rare', rare], ...Object.entries(q).filter(([, v]) => v)])}`)
+      }
+      function open(r) {
+        rare = r
+        update()
+        window.scrollTo(0, 0)
+      }
+
+      for (const [k, v] of params) {
+        const input = form.elements[k]
+        if (input?.type === 'checkbox') input.checked = true
+        else if (input) input.value = v
+      }
+      form.addEventListener('input', update)
+      form.addEventListener('submit', (e) => e.preventDefault())
+      // reset の時点では、まだ値が消えていない
+      form.addEventListener('reset', () => setTimeout(update))
+      update()
+    </script>
+  </body>
+</html>
