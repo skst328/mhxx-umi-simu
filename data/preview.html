@@ -37,14 +37,14 @@
       .series th { padding: 5px 8px; border-top: 14px solid var(--bg); background: var(--head); font-size: 15px; }
       .set { border-right: 1px solid var(--line); vertical-align: top; }
       .num { text-align: right; font-variant-numeric: tabular-nums; }
-      .skills { white-space: normal; min-width: 14em; }
-      .skills span { display: inline-block; margin-right: 10px; }
+      .points { white-space: normal; min-width: 14em; }
+      .points span { display: inline-block; margin-right: 10px; }
       .minus, .issues, nav a.bad { color: var(--warn); }
     </style>
   </head>
   <body>
     <form id="filter">
-      <select name="type" aria-label="職"><option value="">剣士・ガンナー</option></select>
+      <select name="job" aria-label="職"><option value="">剣士・ガンナー</option></select>
       <select name="gender" aria-label="性別"><option value="">性別すべて</option></select>
       <input name="name" type="search" placeholder="防具名・シリーズ名" aria-label="防具名・シリーズ名" />
       <input name="skill" type="search" list="systems" placeholder="系統名・スキル名" aria-label="系統名・スキル名" />
@@ -62,7 +62,7 @@
             <tr>
               <th>職・性別</th><th>部位</th><th>名前</th><th class="num">防御力</th><th>スロット</th>
               <th class="num">火</th><th class="num">水</th><th class="num">雷</th><th class="num">氷</th><th class="num">龍</th>
-              <th>スキル</th><th></th>
+              <th>系統ポイント</th><th></th>
             </tr>
           </thead>
         </table>
@@ -75,7 +75,7 @@
       const files = import.meta.glob('./armor/*.json', { eager: true, import: 'default' })
 
       const PART = { head: '頭', body: '胴', arm: '腕', waist: '腰', leg: '脚' }
-      const TYPE = { blade: '剣士', gun: 'ガンナー' }
+      const JOB = { blade: '剣士', gun: 'ガンナー' }
       const GENDER = { both: '共通', male: '男', female: '女' }
       const ELEMENTS = ['fire', 'water', 'thunder', 'ice', 'dragon']
       const COLUMNS = 12
@@ -103,7 +103,7 @@
         const fileRare = Number(path.match(/rare(\d+)\.json$/)?.[1] ?? 0)
         return list.map((a) => ({ ...a, fileRare }))
       })
-      const keyOf = (a) => [a.name, a.part, a.type, a.gender].join('|')
+      const keyOf = (a) => [a.name, a.part, a.job, a.gender].join('|')
       const sameKey = Map.groupBy(armors, keyOf)
 
       function issuesOf(a) {
@@ -111,10 +111,10 @@
         if (!a.rare) out.push('レア度が未入力')
         if (a.rare !== a.fileRare) out.push(a.fileRare ? 'ファイルとレア度が違う' : 'レア度のファイルへ未移動')
         if (sameKey.get(keyOf(a)).length > 1) out.push('重複')
-        if (!(a.part in PART && a.type in TYPE && a.gender in GENDER)) out.push('部位・職・性別が不正')
+        if (!(a.part in PART && a.job in JOB && a.gender in GENDER)) out.push('部位・職・性別が不正')
         if (!(a.slots >= 0 && a.slots <= 3)) out.push('スロットが範囲外')
         if (!(a.defense.min <= a.defense.max)) out.push('防御力の最小が最大より大きい')
-        const unknown = Object.keys(a.skills).filter((s) => !systemText.has(s))
+        const unknown = Object.keys(a.systems).filter((s) => !systemText.has(s))
         if (unknown.length) out.push(`skills.json にない系統: ${unknown.join('、')}`)
         return out
       }
@@ -143,7 +143,7 @@
       }
       const rares = [...new Set(armors.map((a) => a.rare))].sort((x, y) => (x || Infinity) - (y || Infinity))
 
-      for (const [value, label] of Object.entries(TYPE)) form.elements.type.add(new Option(label, value))
+      for (const [value, label] of Object.entries(JOB)) form.elements.job.add(new Option(label, value))
       for (const [value, label] of Object.entries(GENDER)) form.elements.gender.add(new Option(label, value))
       $('systems').append(...skillSystems.map((s) => new Option(s.system, s.system)))
 
@@ -153,19 +153,19 @@
         const ids = [...new Set(list.map((a) => a.series_id))]
         const head = el('th', { colSpan: COLUMNS }, name, ' ', el('small', {}, `${list.length}件　${ids.join(' ')}`))
         const body = el('tbody', { id }, el('tr', { className: 'series' }, head))
-        for (const set of Map.groupBy(list, (a) => `${a.type}|${a.gender}|${a.series_id}`).values()) {
+        for (const set of Map.groupBy(list, (a) => `${a.job}|${a.gender}|${a.series_id}`).values()) {
           set.forEach((a, i) => {
-            const skills = Object.entries(a.skills).map(([s, p]) => el('span', { className: p < 0 ? 'minus' : '' }, `${s}${p > 0 ? '+' : ''}${p}`))
-            if (a.torso_up) skills.unshift(el('span', {}, '胴系統倍加'))
+            const points = Object.entries(a.systems).map(([s, p]) => el('span', { className: p < 0 ? 'minus' : '' }, `${s}${p > 0 ? '+' : ''}${p}`))
+            if (a.torso_up) points.unshift(el('span', {}, '胴系統倍加'))
             const tr = el('tr')
-            if (i === 0) tr.append(el('td', { className: 'set', rowSpan: set.length }, `${TYPE[a.type] ?? a.type}・${GENDER[a.gender] ?? a.gender}`))
+            if (i === 0) tr.append(el('td', { className: 'set', rowSpan: set.length }, `${JOB[a.job] ?? a.job}・${GENDER[a.gender] ?? a.gender}`))
             tr.append(
               el('td', {}, PART[a.part] ?? a.part),
               el('td', {}, a.name),
               el('td', { className: 'num' }, `${a.defense.min}〜${a.defense.max}`),
               el('td', {}, '◯'.repeat(a.slots) || '-'),
               ...ELEMENTS.map((e) => num(a.resist[e])),
-              el('td', { className: 'skills' }, ...skills),
+              el('td', { className: 'points' }, ...points),
               el('td', { className: 'issues' }, a.issues.join('、')),
             )
             body.append(tr)
@@ -186,10 +186,10 @@
         const systems = new Set((exact.length ? exact : skillSystems.filter((s) => systemText.get(s.system).includes(skill))).map((s) => s.system))
         const found = armors.filter(
           (a) =>
-            (!q.type || a.type === q.type) &&
+            (!q.job || a.job === q.job) &&
             (!q.gender || a.gender === q.gender) &&
             a.text.includes(name) &&
-            (!skill || Object.keys(a.skills).some((s) => systems.has(s))) &&
+            (!skill || Object.keys(a.systems).some((s) => systems.has(s))) &&
             (!q.bad || a.issues.length > 0),
         )
         const byRare = Map.groupBy(found, (a) => a.rare)
