@@ -1,3 +1,5 @@
+//! 防具データ
+
 // std
 use std::collections::BTreeMap;
 // third party
@@ -6,9 +8,11 @@ use serde::Deserialize;
 use crate::data::DataError;
 use crate::data::skill::{CategoryPoint, SkillDb};
 
+/// 防具のID
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ArmorId(u16);
 
+/// 属性耐性 (火, 水, 雷, 氷, 龍)
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 pub struct Resist {
     fire: i8,
@@ -18,6 +22,7 @@ pub struct Resist {
     dragon: i8,
 }
 
+/// 部位 (頭, 胴, 腕, 腰, 脚)
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Part {
@@ -28,6 +33,7 @@ pub enum Part {
     Leg,
 }
 
+/// 職 (剣士, ガンナー)
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Job {
@@ -35,6 +41,7 @@ pub enum Job {
     Gun,
 }
 
+/// 装備できる性別 (共通, 男, 女)
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Gender {
@@ -43,6 +50,7 @@ pub enum Gender {
     Female,
 }
 
+/// スロット数 (0..=3)
 #[derive(Clone, Copy, PartialEq, Debug, Deserialize)]
 #[serde(try_from = "u8")]
 pub struct Slots(u8);
@@ -54,35 +62,38 @@ impl TryFrom<u8> for Slots {
         if n <= 3 {
             Ok(Self(n))
         } else {
-            Err(format!("スロット数が範囲外: {n}"))
+            Err(format!("slots out of range: {n}"))
         }
     }
 }
 
+/// 防具1部位分のデータ
 #[derive(Clone, PartialEq, Debug)]
 pub struct Armor {
+    /// 重複あり (職や性別が違う同名の防具)
     name: String,
     part: Part,
     job: Job,
     gender: Gender,
+    /// 0 = 未入力
     rare: u8,
     defense_max: u16,
     resist: Resist,
     slots: Slots,
     category_points: Vec<CategoryPoint>,
+    /// 胴系統倍加 (胴のポイントをこの部位にも加算)
     torso_up: bool,
 }
 
 ///////////////////////////////////////////////////////////
 
-// JSON -> Rustへの橋渡し用のデータ
-// Rustの構造体に変換さえできたら捨てていいデータ
-
+/// JSONの防御力 (最大値のみ使用)
 #[derive(Deserialize)]
 struct RawDefense {
     max: u16,
 }
 
+/// JSONの形のまま受け取る型 ([`Armor`] への変換用)
 #[derive(Deserialize)]
 struct RawArmor {
     name: String,
@@ -98,6 +109,7 @@ struct RawArmor {
 }
 
 impl RawArmor {
+    /// 系統名をIDに置き換えて [`Armor`] に変換
     fn into_armor(
         self,
         skills: &SkillDb,
@@ -128,6 +140,7 @@ impl RawArmor {
     }
 }
 
+/// 防具JSONの1ファイル分を変換
 pub fn parse_armors(
     json: &str,
     db: &SkillDb,
@@ -144,13 +157,14 @@ pub fn parse_armors(
 mod tests {
     use super::*;
 
+    /// 範囲外のスロット数はエラー
     #[test]
     fn slots_out_of_range() {
         assert!(serde_json::from_str::<Slots>("3").is_ok());
         assert!(serde_json::from_str::<Slots>("4").is_err());
     }
 
-    /// armor.jsonを読みこむ補助関数
+    /// 防具JSONの読込 (0 = unknown.json)
     fn read_armor_json(rare: u8) -> String {
         let file = match rare {
             0 => "unknown.json".to_string(),
@@ -163,7 +177,7 @@ mod tests {
         std::fs::read_to_string(path).unwrap()
     }
 
-    /// skills.jsonを読みこむ補助関数
+    /// スキルJSONの読込
     fn read_skill_json() -> String {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -172,6 +186,7 @@ mod tests {
         std::fs::read_to_string(path).unwrap()
     }
 
+    /// 全防具の変換と件数
     #[test]
     fn parse_all_armors() {
         let skill_db =

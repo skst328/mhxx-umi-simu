@@ -1,12 +1,15 @@
+//! ゲームデータの読込 (JSON -> 構造体)
+
 pub mod armor;
 pub mod skill;
 
 use thiserror::Error;
 
+/// データ読込時のエラー
 #[derive(Debug, Error)]
 pub enum DataError {
-    #[error("JSONの形式が不正: {0}")]
+    #[error("invalid JSON: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("未知のスキル系統: {0}")]
+    #[error("unknown skill category: {0}")]
     UnknownCategory(String),
 }
