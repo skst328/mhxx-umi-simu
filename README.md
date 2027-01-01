@@ -1,32 +1,27 @@
-# React + TypeScript + Vite
+# mhxx-umi-simu
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+MHXX のスキルシミュレータ。skill-simu の移植予定地。
 
-Currently, two official plugins are available:
+## 構成
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- `src/` - 画面 (React + TypeScript)
+- `solver/` - 探索エンジン (Rust)
+- `data/` - 防具・装飾品・護石・スキルのデータ (JSON)
+- `data/preview.html` - データの確認用ページ
 
-## React Compiler
+## コマンド
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+| コマンド | 内容 |
+|---|---|
+| `pnpm install` | 依存関係のインストール |
+| `pnpm dev` | 開発サーバーの起動 |
+| `pnpm build` | 型チェックとビルド |
+| `pnpm lint` | TypeScript の lint |
+| `cargo test -p solver` | Rust のテスト |
+| `cargo fmt` | Rust の整形 |
+| `cargo clippy` | Rust の lint |
+| `cargo doc --no-deps -p solver --open` | Rustdoc の表示 |
 
-## Expanding the Oxlint configuration
+## その他
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+コミットやコメントのルールは [docs/dev_rules.md](docs/dev_rules.md) にまとめています。
