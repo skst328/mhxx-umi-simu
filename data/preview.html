@@ -47,8 +47,8 @@
       <select name="job" aria-label="職"><option value="">剣士・ガンナー</option></select>
       <select name="gender" aria-label="性別"><option value="">性別すべて</option></select>
       <input name="name" type="search" placeholder="防具名・シリーズ名" aria-label="防具名・シリーズ名" />
-      <input name="skill" type="search" list="systems" placeholder="系統名・スキル名" aria-label="系統名・スキル名" />
-      <datalist id="systems"></datalist>
+      <input name="skill" type="search" list="categories" placeholder="系統名・スキル名" aria-label="系統名・スキル名" />
+      <datalist id="categories"></datalist>
       <label><input name="bad" type="checkbox" value="1" />要確認だけ</label>
       <button type="reset">条件を消す</button>
       <span id="count" role="status">読み込み中…</span>
@@ -70,7 +70,7 @@
     </div>
 
     <script type="module">
-      import skillSystems from './skills.json'
+      import skillCategories from './skills.json'
 
       const files = import.meta.glob('./armor/*.json', { eager: true, import: 'default' })
 
@@ -96,7 +96,7 @@
         s.normalize('NFKC').trim().toLowerCase().replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
 
       /** 系統名 → 検索対象の文字列。スキル名でも系統を探せるように、両方を入れる */
-      const systemText = new Map(skillSystems.map((s) => [s.system, normalize([s.system, ...s.skills.map((x) => x.name)].join('\n'))]))
+      const categoryText = new Map(skillCategories.map((s) => [s.name, normalize([s.name, ...s.skills.map((x) => x.name)].join('\n'))]))
 
       const armors = Object.entries(files).flatMap(([path, list]) => {
         // ファイル名が示すレア度。unknown.json は 0
@@ -114,7 +114,7 @@
         if (!(a.part in PART && a.job in JOB && a.gender in GENDER)) out.push('部位・職・性別が不正')
         if (!(a.slots >= 0 && a.slots <= 3)) out.push('スロットが範囲外')
         if (!(a.defense.min <= a.defense.max)) out.push('防御力の最小が最大より大きい')
-        const unknown = Object.keys(a.systems).filter((s) => !systemText.has(s))
+        const unknown = Object.keys(a.category_points).filter((s) => !categoryText.has(s))
         if (unknown.length) out.push(`skills.json にない系統: ${unknown.join('、')}`)
         return out
       }
@@ -145,7 +145,7 @@
 
       for (const [value, label] of Object.entries(JOB)) form.elements.job.add(new Option(label, value))
       for (const [value, label] of Object.entries(GENDER)) form.elements.gender.add(new Option(label, value))
-      $('systems').append(...skillSystems.map((s) => new Option(s.system, s.system)))
+      $('categories').append(...skillCategories.map((s) => new Option(s.name, s.name)))
 
       const num = (x) => el('td', { className: x < 0 ? 'num minus' : 'num' }, x)
 
@@ -155,7 +155,7 @@
         const body = el('tbody', { id }, el('tr', { className: 'series' }, head))
         for (const set of Map.groupBy(list, (a) => `${a.job}|${a.gender}|${a.series_id}`).values()) {
           set.forEach((a, i) => {
-            const points = Object.entries(a.systems).map(([s, p]) => el('span', { className: p < 0 ? 'minus' : '' }, `${s}${p > 0 ? '+' : ''}${p}`))
+            const points = Object.entries(a.category_points).map(([s, p]) => el('span', { className: p < 0 ? 'minus' : '' }, `${s}${p > 0 ? '+' : ''}${p}`))
             if (a.torso_up) points.unshift(el('span', {}, '胴系統倍加'))
             const tr = el('tr')
             if (i === 0) tr.append(el('td', { className: 'set', rowSpan: set.length }, `${JOB[a.job] ?? a.job}・${GENDER[a.gender] ?? a.gender}`))
@@ -182,14 +182,14 @@
         const name = normalize(q.name)
         const skill = normalize(q.skill)
         // 系統名とぴったり同じなら、その系統だけにする（「毒」で「毒瓶追加」などを混ぜない）
-        const exact = skillSystems.filter((s) => normalize(s.system) === skill)
-        const systems = new Set((exact.length ? exact : skillSystems.filter((s) => systemText.get(s.system).includes(skill))).map((s) => s.system))
+        const exact = skillCategories.filter((s) => normalize(s.name) === skill)
+        const categories = new Set((exact.length ? exact : skillCategories.filter((s) => categoryText.get(s.name).includes(skill))).map((s) => s.name))
         const found = armors.filter(
           (a) =>
             (!q.job || a.job === q.job) &&
             (!q.gender || a.gender === q.gender) &&
             a.text.includes(name) &&
-            (!skill || Object.keys(a.systems).some((s) => systems.has(s))) &&
+            (!skill || Object.keys(a.category_points).some((s) => categories.has(s))) &&
             (!q.bad || a.issues.length > 0),
         )
         const byRare = Map.groupBy(found, (a) => a.rare)
